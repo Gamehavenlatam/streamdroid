@@ -76,7 +76,7 @@ bind('save',save);
 window.addEventListener('beforeunload',e=>{if(deck&&JSON.stringify(deck)!==baseline){e.preventDefault();e.returnValue=''}});
 function fit(){
   const stage=$('#stage'),style=getComputedStyle(stage);
-  const aspect=latest.aspect/1000||5/3;
+  const aspect=latest.aspect/1000||2;
   const w=Math.min(stage.clientWidth-2*parseFloat(style.paddingLeft),(stage.clientHeight-2*parseFloat(style.paddingTop))*aspect);
   $('.frame').style.width=w+'px';$('.frame').style.height=w/aspect+'px';
 }
@@ -86,12 +86,14 @@ function draw(){
   fit();
   const nav=$('#pages');nav.textContent='';
   deck.pages.forEach((p,i)=>{
-    const b=btn(p.name,['Home','Gamepad2','AppWindow'][i]||'PanelsTopLeft',()=>switchTo(p),'action');
+    const b=btn(p.name,i===0?'Home':'PanelsTopLeft',()=>switchTo(p),'action');
     b.append(el('small','',String(i+1).padStart(2,'0')));b.classList.toggle('chosen',p===page);
     b.ondblclick=pageSettings;nav.append(b);
   });
   $('#rename').replaceChildren(el('span','',page.name),icon('ChevronDown'));
-  $('#hint').lastChild.textContent=preview?'화면 확인용 · PC 동작은 실행되지 않습니다':'끌어서 이동 · 모서리로 크기 조절';
+  $('#hint').lastChild.textContent=page.items.length
+    ?(preview?'화면 확인용 · PC 동작은 실행되지 않습니다':'끌어서 이동 · 모서리로 크기 조절')
+    :(preview?'휴대폰에서는 좌우로 밀어 페이지 전환':'항목 추가에서 버튼이나 위젯을 선택하세요');
   drawCanvas();layers();inspect();refreshState();
 }
 function drawCanvas(){
@@ -476,7 +478,9 @@ bind('rename',pageSettings);
 bind('newPage',()=>{
   if(deck.pages.length>=16)return error('최대 16개까지 추가할 수 있습니다.');
   checkpoint();
-  const p={id:uid(),name:'페이지 '+(deck.pages.length+1),app:'',items:[{id:uid(),kind:'tabs',x:670,y:480,w:330,h:120,label:'페이지',icon:'PanelsTopLeft',color:'#1d202b',tint:'#6957df',image:''}]};
+  let number=1;
+  while(deck.pages.some(p=>p.name==='New '+number))number++;
+  const p={id:uid(),name:'New '+number,app:'',items:[]};
   deck.pages.push(p);switchTo(p);pageSettings();
 });
 bind('theme',()=>{
@@ -538,6 +542,14 @@ bind('options',()=>{
   l.append(check);dialog.append(l);
   bar(dialog,btn('백업 내보내기','FileDown',exportBackup),btn('백업 불러오기','FileUp',()=>$('#load').click()));
   dialog.append(el('p','', '미디어가 있으면 원본을 담은 .streamdroid 파일로, 없으면 JSON으로 저장됩니다. 백업에는 실행 경로와 입력 문구가 포함됩니다. 신뢰하는 백업만 사용하세요.'));
+  dialog.append(btn('기본 배치 불러오기','RotateCcw',async()=>{
+    if(!confirm('전체 덱을 기본 배치로 바꿀까요? New 1에는 기본 항목이 있고 New 2와 New 3은 비어 있습니다. 저장해야 휴대폰에 적용됩니다.'))return;
+    try{
+      const starter=await api('default');
+      checkpoint();deck=starter;modal.close();switchTo(deck.pages[0]);
+      if(preview)togglePreview();
+    }catch(e){error(e.message)}
+  }));
 });
 $('#load').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;

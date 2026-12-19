@@ -80,6 +80,10 @@ def exercise():
         token = receive(stream, "paired")["token"]
         initial = receive(stream, "deck")
         assert '"action"' not in json.dumps(initial)
+        pages = initial["deck"]["pages"]
+        assert [p["name"] for p in pages] == ["New 1", "New 2", "New 3"]
+        assert [len(p["items"]) for p in pages] == [31, 0, 0]
+        assert api("default") == api("editor")["deck"]
         send(conn, type="screen", width=1920, height=1080)
         data = api("editor")
         raw = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")

@@ -11,11 +11,21 @@ function show(kind,msg){
   $('#code').hidden=kind!=='compare';
   $('#forget').hidden=!hasPC;
 }
+function notify(text,kind){
+  const note=$('#note');
+  clearTimeout(noteTimer);
+  note.dataset.kind=kind;
+  note.textContent=text;
+  note.hidden=false;
+  noteTimer=setTimeout(()=>note.hidden=true,2200);
+}
 function draw(p){
   page=p;
   renderDeck(pad,deck,p,{stats,page:draw,press:(t,key)=>{
     if(connected&&setup.hidden)Phone.press(t.id,key,rev);
   }});
+  if(!p.items.length && deck.pages.length>1)notify(p.name+' · 좌우로 밀어 페이지 전환','page');
+  else if($('#note').dataset.kind==='page')$('#note').hidden=true;
 }
 function reportSize(){if(connected)Phone.screen(pad.clientWidth,pad.clientHeight)}
 window.addEventListener('resize',reportSize);
@@ -30,7 +40,7 @@ function receive(raw){
   if(typeof m.ip==='string')hasPC=!!m.ip;
   switch(m.type){
     case 'setup':
-      connected=false;menu=false;releaseMedia(pad,new Set());pad.textContent='';stats={};lastApp=null;show('setup',m.info||intro);break;
+      connected=false;menu=false;releaseMedia(pad,new Set());pad.textContent='';$('#note').hidden=true;stats={};lastApp=null;show('setup',m.info||intro);break;
     case 'connecting':
       connected=false;
       if(!menu)show('connecting',m.info+' 연결 중…');
@@ -56,10 +66,7 @@ function receive(raw){
         n.classList.add(m.ok?'good':'bad');
         setTimeout(()=>n.classList.remove('good','bad'),320);
       }
-      if(!m.ok){
-        $('#note').textContent='실행 실패 · PC의 버튼 설정을 확인하세요';
-        $('#note').hidden=false;clearTimeout(noteTimer);noteTimer=setTimeout(()=>$('#note').hidden=true,2200);
-      }
+      if(!m.ok)notify('실행 실패 · PC의 버튼 설정을 확인하세요','error');
     }
   }
 }

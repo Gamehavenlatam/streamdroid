@@ -49,6 +49,65 @@ fn color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 impl Deck {
+    pub fn starter() -> Self {
+        serde_json::from_str(include_str!("../default.json")).expect("invalid built-in deck")
+    }
+
+    pub fn from_saved(bytes: &[u8]) -> io::Result<Self> {
+        let mut deck: Self = serde_json::from_slice(bytes)?;
+        deck.validate()?;
+        // These are SHA-256 digests of the serialized Page structs from v0.2.0.
+        // Never clear a page based on its name or the number of buttons alone.
+        let legacy = [
+            (
+                "기본",
+                "e5108e6bc9e64e5fdd3fd9cf2f2045bfa102659680d9d23f50521672d0787844",
+            ),
+            (
+                "게임",
+                "d0363f53ebe0ee34309245a64b386f432c6b52b1cf8c3496f3ce43f8075d730c",
+            ),
+            (
+                "작업",
+                "6c4d88932999a81afdbe533844804e323ea02007ec32b8c58d87ad307546e714",
+            ),
+        ];
+        let mut replacements = Vec::new();
+        for (i, (page, (name, hash))) in deck.pages.iter().zip(legacy).enumerate() {
+            if page.name != name
+                || page.id != format!("page{i}")
+                || page.items.len() != 31
+                || page.items.iter().any(|t| !t.image.is_empty())
+            {
+                continue;
+            }
+            // Account for the media labels and icon shipped with v0.1.0.
+            let mut candidate = page.clone();
+            if candidate.items[1].label == "미디어" {
+                candidate.items[1].label = "재생 제어".into();
+            }
+            let photo = &mut candidate.items[2];
+            if photo.icon == "Image" && matches!(photo.label.as_str(), "사진" | "미디어") {
+                photo.label = "미디어".into();
+                photo.icon = "Video".into();
+            }
+            if crate::link::digest(&serde_json::to_vec(&candidate)?) == hash {
+                replacements.push(i);
+            }
+        }
+        if !replacements.is_empty() {
+            let starter = Self::starter();
+            for (i, (page, (old_name, _))) in deck.pages.iter_mut().zip(legacy).enumerate() {
+                if replacements.contains(&i) {
+                    *page = starter.pages[i].clone();
+                } else if page.id == starter.pages[i].id && page.name == old_name {
+                    page.name = starter.pages[i].name.clone();
+                }
+            }
+        }
+        Ok(deck)
+    }
+
     pub fn validate(&self) -> io::Result<()> {
         if !color(&self.bg)
             || !(0..=24).contains(&self.gap)
@@ -153,7 +212,46 @@ impl Deck {
 mod tests {
     use super::*;
     fn demo() -> Deck {
-        serde_json::from_str(include_str!("../default.json")).unwrap()
+        Deck::starter()
+    }
+    #[test]
+    fn starter_pages() {
+        let d = demo();
+        assert_eq!(
+            d.pages.iter().map(|p| &*p.name).collect::<Vec<_>>(),
+            ["New 1", "New 2", "New 3"]
+        );
+        assert!(d.pages[1..]
+            .iter()
+            .all(|p| p.items.is_empty() && p.app.is_empty()));
+        let items = &d.pages[0].items;
+        assert_eq!(items.len(), 31);
+        for (i, t) in items.iter().enumerate() {
+            assert!(
+                items[..i].iter().all(|o| t.x >= o.x + o.w
+                    || o.x >= t.x + t.w
+                    || t.y >= o.y + o.h
+                    || o.y >= t.y + t.h),
+                "overlap at {}",
+                t.label
+            );
+        }
+        for (x, y, label) in [
+            (670, 120, "이전 곡"),
+            (780, 120, "재생 / 정지"),
+            (890, 120, "다음 곡"),
+            (340, 360, "유튜브"),
+            (450, 360, "설정"),
+            (560, 360, "화면 캡처"),
+            (340, 480, "Steam 상점"),
+            (450, 480, "Discord 웹"),
+            (560, 480, "ChatGPT"),
+            (670, 480, "페이지"),
+        ] {
+            assert!(items
+                .iter()
+                .any(|t| (t.x, t.y, t.label.as_str()) == (x, y, label)));
+        }
     }
     #[test]
     fn clean() {

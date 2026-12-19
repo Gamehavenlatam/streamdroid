@@ -45,6 +45,7 @@ python tests/link.py downloads/StreamDroid.exe
 
 ```powershell
 npm install --no-save --no-package-lock playwright
+node tests/pages.cjs
 $env:STREAMDROID_DATA = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 $proc = Start-Process -FilePath .\downloads\StreamDroid.exe -ArgumentList '--test-instance --no-tray' -WindowStyle Hidden -PassThru
 try {
@@ -59,6 +60,13 @@ try {
     Remove-Item Env:STREAMDROID_DATA
 }
 ```
+
+## 0.2.1에서 확인한 범위
+
+- Rust 단위 테스트 11개와 Python 연결 테스트를 통과했습니다. New 1의 항목 31개가 서로 겹치지 않고 New 2와 New 3은 항목이 없는 상태로 전송됩니다.
+- 이전 두 버전의 기본 덱과 일부 항목을 수정한 덱을 별도 데이터 폴더에서 불러와 기본 페이지 교체와 편집한 동작, 미디어, 프로그램별 전환 설정의 유지를 확인했습니다.
+- Edge에서 빈 페이지에 버튼 추가, 저장과 새로고침, 기본 배치 불러오기와 실행 취소를 확인했습니다. `tests/pages.cjs`는 휴대폰 화면에 모의 연결을 제공해 탭, 스와이프, 빈 페이지 안내 및 재생 버튼을 확인합니다.
+- Android 14 에뮬레이터에서 0.2.0 위에 0.2.1을 설치하고 테스트용 PC 프로그램과 연결했습니다. New 1 탭에서 New 2로 이동한 뒤 화면을 밀어 New 3과 New 1로 순환하는 동작과 안내가 사라지는 것을 확인했습니다. 실물 기기에서는 검증하지 않았습니다.
 
 ## 0.2.0에서 확인한 범위
 

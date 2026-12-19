@@ -21,6 +21,7 @@ i{height:18px;background:#ad9eff;border-radius:4px}
 i:nth-child(2),i:nth-child(3){background:white}
 #code{font-size:clamp(21px,4vw,32px);font-weight:bold;color:#c3b9ff;letter-spacing:2px;text-align:center}
 #note{position:fixed;bottom:7%;left:50%;transform:translateX(-50%);padding:9px 18px;border-radius:16px;background:#432638;white-space:nowrap;pointer-events:none}
+#note[data-kind=page]{background:#242734;color:#e7e5f9;max-width:94%;white-space:normal;text-align:center;word-break:keep-all}
 @media(max-width:490px){main{flex-direction:column;gap:10px}main>div{width:100%}}
 </style>
 <body>
@@ -35,6 +36,6 @@ i:nth-child(2),i:nth-child(3){background:white}
 <button id="forget" hidden>이 PC 연결 정보 지우기</button><button id="exit">앱 닫기</button>
 </div></main>
 </div>
-<div id="note" hidden></div>
+<div id="note" role="status" hidden></div>
 <script src="icons.js"></script><script src="deck.js"></script><script src="phone.js"></script>
 </body></html>

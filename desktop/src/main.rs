@@ -235,10 +235,8 @@ async fn run() -> io::Result<()> {
     fs::create_dir_all(&root)?;
     DATA.set(root).unwrap();
     let deck: Deck = match read("deck.json") {
-        Ok(data) => serde_json::from_slice(&data)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            serde_json::from_str(include_str!("../default.json"))?
-        }
+        Ok(data) => Deck::from_saved(&data)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Deck::starter(),
         Err(e) => return Err(e),
     };
     deck.validate()?;
@@ -267,6 +265,7 @@ async fn run() -> io::Result<()> {
     });
     let router = Router::new()
         .route("/api/editor", get(editor))
+        .route("/api/default", get(|| async { Json(Deck::starter()) }))
         .route("/api/status", get(status))
         .route("/api/save", post(save))
         .route("/api/control", post(control))
