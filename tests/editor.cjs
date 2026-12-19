@@ -1,0 +1,57 @@
+// Run against a fresh, disposable StreamDroid --local-only --dry-run session.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  try{
+    const p=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    p.setDefaultTimeout(6000);
+    const errors=[];
+    p.on('pageerror',e=>errors.push(e.message));
+    await p.goto('http://127.0.0.1:48155/');
+    await p.waitForSelector('.tile');
+    assert(await p.locator('#dry').isVisible(),'requires --dry-run');
+    const tile=p.locator('.tile[data-kind=clock]').first();
+    await tile.click();
+    await p.click('#snap');
+    const drag=async(n,x,y)=>{
+      const b=await n.boundingBox();
+      await p.mouse.move(b.x+b.width/2,b.y+b.height/2);
+      await p.mouse.down();await p.mouse.move(b.x+b.width/2+x,b.y+b.height/2+y,{steps:8});await p.mouse.up();
+    };
+    await drag(tile.locator('.se'),-52,-38);
+    assert(Number(await p.inputValue('#pos-w'))<335);
+    assert(Number(await p.inputValue('#pos-h'))<200);
+    await drag(tile,24,16);
+    assert(Number(await p.inputValue('#pos-x'))>0);
+    await p.keyboard.press('Control+z');
+    assert.equal(await p.inputValue('#pos-x'),'0');
+    await p.keyboard.press('Control+y');
+    assert(Number(await p.inputValue('#pos-x'))>0);
+    await p.keyboard.press('Control+d');
+    assert.equal(await p.locator('.tile[data-kind=clock]').count(),2);
+    await p.keyboard.press('Delete');
+    assert.equal(await p.locator('.tile[data-kind=clock]').count(),1);
+    await p.click('#pages button:nth-child(2)');await p.click('#preview');
+    await p.click('.page-strip button:nth-child(3)');
+    assert.match(await p.innerText('#rename'),/작업/);
+    await p.click('#preview');await p.click('#pages button:first-child');
+    await p.click('#newPage');await p.fill('dialog input:first-of-type','테스트');
+    await p.click('dialog .primary');
+    await p.click('#add button:first-child');
+    await p.locator('#panel input').first().fill('테스트 키');
+    await p.locator('#panel select').first().selectOption('media');
+    await p.locator('#panel select').last().selectOption('mute');
+    await p.click('#save');
+    await p.waitForFunction(()=>document.querySelector('#saved').textContent==='저장됨');
+    await p.reload();
+    await p.waitForSelector('#pages button:nth-child(4)');
+    await p.click('#pages button:nth-child(4)');
+    assert.equal(await p.locator('.tile-label').innerText(),'테스트 키');
+    await p.click('#theme');
+    await p.setViewportSize({width:375,height:760});
+    await p.waitForTimeout(150);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow on mobile');
+    assert.deepEqual(errors,[]);console.log('PASS drag / resize / undo / redo / duplicate / delete / pages / action / save / reload / narrow / theme');
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

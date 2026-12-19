@@ -1,4 +1,4 @@
-// Homedroid Desktop MacroPads actions (GPL-3.0-only). StreamDroid always disables commands.
+// Homedroid Desktop MacroPads actions (GPL-3.0-only). StreamDroid removes shell commands and bounds sequence delays.
 use crate::http::invalid;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -111,11 +111,6 @@ pub enum Action {
         #[serde(default)]
         args: Vec<String>,
     },
-    Command {
-        command: String,
-        #[serde(default)]
-        shell: bool,
-    },
     Mouse {
         action: String,
         #[serde(default)]
@@ -140,18 +135,12 @@ pub struct Step {
     pub action: Action,
 }
 impl Action {
-    pub fn validate(&self, allow: bool) -> io::Result<()> {
+    pub fn validate(&self) -> io::Result<()> {
         let mut count = 0;
         let mut delay = 0;
-        self.check(allow, 0, &mut count, &mut delay)
+        self.check(0, &mut count, &mut delay)
     }
-    fn check(
-        &self,
-        allow: bool,
-        depth: usize,
-        count: &mut usize,
-        delay: &mut u64,
-    ) -> io::Result<()> {
+    fn check(&self, depth: usize, count: &mut usize, delay: &mut u64) -> io::Result<()> {
         *count += 1;
         if depth > 8 || *count > 128 {
             return Err(invalid("sequence is too large"));
@@ -201,14 +190,6 @@ impl Action {
                     }
                 }
             }
-            Self::Command { command, .. } => {
-                if !allow {
-                    return Err(invalid(
-                        "Commands are disabled. Enable Allow commands locally.",
-                    ));
-                }
-                safe(command, 8192)?;
-            }
             Self::Mouse { action, x, y, dy } => {
                 if !["click", "right_click", "move", "scroll"].contains(&action.as_str())
                     || x.abs_diff(0) > 100_000
@@ -224,10 +205,10 @@ impl Action {
                 }
                 for s in steps {
                     *delay = delay.saturating_add(s.delay_ms);
-                    if s.delay_ms > 10_000 || *delay > 60_000 {
+                    if s.delay_ms > 10_000 || *delay > 5_000 {
                         return Err(invalid("sequence delays are too long"));
                     }
-                    s.action.check(allow, depth + 1, count, delay)?;
+                    s.action.check(depth + 1, count, delay)?;
                 }
             }
         };
@@ -284,8 +265,8 @@ pub fn set_dry_run(on: bool) {
 pub fn dry_run() -> bool {
     DRY_RUN.load(std::sync::atomic::Ordering::SeqCst)
 }
-pub fn execute(action: &Action, input: &mut Option<Box<dyn Input>>, allow: bool) -> io::Result<()> {
-    action.validate(allow)?;
+pub fn execute(action: &Action, input: &mut Option<Box<dyn Input>>) -> io::Result<()> {
+    action.validate()?;
     if dry_run() && !matches!(action, Action::Sequence { .. }) {
         eprintln!("[dry-run] {action:?}");
         return Ok(());
@@ -297,30 +278,10 @@ pub fn execute(action: &Action, input: &mut Option<Box<dyn Input>>, allow: bool)
             c.args(args);
             detach(c)
         }
-        Action::Command { command, shell } => {
-            let mut c = if *shell {
-                #[cfg(windows)]
-                let mut c = Command::new("cmd.exe");
-                #[cfg(windows)]
-                c.args(["/C", command]);
-                #[cfg(not(windows))]
-                let mut c = Command::new("/bin/sh");
-                #[cfg(not(windows))]
-                c.args(["-c", command]);
-                c
-            } else {
-                let args = split_command(command)?;
-                let mut c = Command::new(&args[0]);
-                c.args(&args[1..]);
-                c
-            };
-            c.stdin(Stdio::null());
-            detach(c)
-        }
         Action::Sequence { steps } => {
             for s in steps {
                 std::thread::sleep(Duration::from_millis(s.delay_ms));
-                execute(&s.action, input, allow)?;
+                execute(&s.action, input)?;
             }
             Ok(())
         }
@@ -350,46 +311,6 @@ pub fn execute(action: &Action, input: &mut Option<Box<dyn Input>>, allow: bool)
         }
     }
 }
-/// Minimal quoted argument splitting, deliberately without shell expansion.
-fn split_command(s: &str) -> io::Result<Vec<String>> {
-    let mut out = Vec::new();
-    let mut word = String::new();
-    let mut quote = None;
-    let mut escape = false;
-    let mut started = false;
-    for c in s.chars() {
-        if escape {
-            word.push(c);
-            escape = false;
-        } else if c == '\\' && quote != Some('\'') {
-            escape = true;
-            started = true;
-        } else if Some(c) == quote {
-            quote = None;
-        } else if quote.is_none() && (c == '\'' || c == '"') {
-            quote = Some(c);
-            started = true;
-        } else if c.is_whitespace() && quote.is_none() {
-            if started {
-                out.push(std::mem::take(&mut word));
-                started = false;
-            }
-        } else {
-            word.push(c);
-            started = true;
-        }
-    }
-    if escape || quote.is_some() {
-        return Err(invalid("unclosed command quote or escape"));
-    }
-    if started {
-        out.push(word);
-    }
-    if out.is_empty() {
-        return Err(invalid("empty command"));
-    }
-    Ok(out)
-}
 #[cfg(test)]
 mod doc_tests {
     use super::*;
@@ -404,12 +325,11 @@ mod doc_tests {
             r#"{"kind":"media","key":"volume_up"}"#,
             r#"{"kind":"open","target":"https://example.com"}"#,
             r#"{"kind":"launch","path":"/usr/bin/true","args":["x"]}"#,
-            r#"{"kind":"command","command":"ls","shell":true,"computer":"c-1"}"#,
             r#"{"kind":"mouse","action":"scroll","dy":-3}"#,
             r#"{"kind":"sequence","steps":[{"kind":"key","key":"tab","delayMs":10},{"kind":"text","text":"x"}]}"#,
         ] {
             let a: Action = serde_json::from_str(j).unwrap_or_else(|e| panic!("{j}: {e}"));
-            assert!(a.validate(true).is_ok(), "{j}");
+            assert!(a.validate().is_ok(), "{j}");
         }
     }
 
@@ -427,17 +347,9 @@ mod doc_tests {
             r#"{"kind":"sequence","steps":[]}"#,
         ] {
             let a: Action = serde_json::from_str(j).unwrap();
-            assert!(a.validate(true).is_err(), "{j}");
+            assert!(a.validate().is_err(), "{j}");
         }
         assert!(serde_json::from_str::<Action>(r#"{"kind":"key"}"#).is_err());
-    }
-
-    #[test]
-    fn commands_need_permission() {
-        let a: Action = serde_json::from_str(r#"{"kind":"command","command":"ls"}"#).unwrap();
-        assert!(a.validate(false).is_err());
-        let mut input = None;
-        assert!(execute(&a, &mut input, false).is_err());
     }
 }
 #[cfg(test)]
@@ -453,23 +365,20 @@ mod tests {
     }
     #[test]
     fn validation() {
-        let a: Action = serde_json::from_str(
-            r#"{"kind":"sequence","steps":[{"kind":"command","command":"echo test","delayMs":1}]}"#,
-        )
-        .unwrap();
-        assert!(a.validate(false).is_err());
-        assert!(a.validate(true).is_ok());
-        let a: Action =
-            serde_json::from_str(r#"{"kind":"mouse","action":"move","x":-2147483648}"#).unwrap();
-        assert!(a.validate(false).is_err());
-        assert!(serde_json::from_str::<Action>(r#"{"kind":"unknown"}"#).is_err());
+        for j in [
+            r#"{"kind":"command","command":"anything"}"#,
+            r#"{"kind":"sequence","steps":[{"kind":"command","command":"anything"}]}"#,
+            r#"{"kind":"unknown"}"#,
+        ] {
+            assert!(serde_json::from_str::<Action>(j).is_err());
+        }
     }
     #[test]
-    fn commands() {
-        assert_eq!(
-            split_command("app 'hello world' \"\" a\\ b").unwrap(),
-            ["app", "hello world", "", "a b"]
-        );
-        assert!(split_command("'oops").is_err());
+    fn rejects_overlong_sequence() {
+        let action: Action = serde_json::from_str(
+            r#"{"kind":"sequence","steps":[{"kind":"key","key":"tab","delayMs":5100}]}"#,
+        )
+        .unwrap();
+        assert!(action.validate().is_err());
     }
 }

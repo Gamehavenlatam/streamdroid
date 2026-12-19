@@ -55,7 +55,13 @@ async fn send(w: &mut (impl AsyncWrite + Unpin), v: &Value) -> io::Result<()> {
     timeout(Duration::from_secs(10), w.write_all(&bytes)).await??;
     Ok(())
 }
-async fn pair(app: &App, w: &mut Writer, cert: &str, ip: String) -> io::Result<String> {
+async fn pair(
+    app: &App,
+    w: &mut Writer,
+    cert: &str,
+    ip: String,
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+) -> io::Result<String> {
     let nonce = platform::random_token()?;
     let code = digest(format!("{cert}:{nonce}").as_bytes())[..8].to_uppercase();
     let id = platform::random_token()?;
@@ -74,10 +80,11 @@ async fn pair(app: &App, w: &mut Writer, cert: &str, ip: String) -> io::Result<S
         p.remaining()
     };
     send(w, &json!({"type":"compare","nonce":nonce})).await?;
-    if !timeout(Duration::from_secs(wait), answer)
-        .await?
-        .unwrap_or(false)
-    {
+    let approved = tokio::select! {
+        r=timeout(Duration::from_secs(wait), answer)=>r?.unwrap_or(false),
+        _=reader.fill_buf()=>false,
+    };
+    if !approved {
         return Err(invalid("not approved"));
     }
     let token = platform::random_token()?;
@@ -104,6 +111,7 @@ enum Hello {
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Event {
     Ping,
+    Screen { width: u32, height: u32 },
     Press { rev: u64, id: String, key: String },
 }
 struct Active(App);
@@ -121,16 +129,11 @@ async fn session(app: App, accept: TlsAcceptor, sock: TcpStream, cert: String) -
     let (r, mut w) = tokio::io::split(tls);
     let mut reader = BufReader::new(r);
     let mut buf = vec![];
-    let first = timeout(Duration::from_secs(6), reader.fill_buf()).await??;
-    if first.is_empty() {
-        return Ok(());
-    }
-    let mut lines = tokio_util_lines(&mut reader, &mut buf);
-    let hello: Hello =
-        serde_json::from_slice(&timeout(Duration::from_secs(5), &mut lines).await??)?;
-    drop(lines);
+    let hello: Hello = serde_json::from_slice(
+        &timeout(Duration::from_secs(6), read_line(&mut reader, &mut buf)).await??,
+    )?;
     let hash = match hello {
-        Hello::Pair => match pair(&app, &mut w, &cert, ip).await {
+        Hello::Pair => match pair(&app, &mut w, &cert, ip, &mut reader).await {
             Ok(h) => h,
             Err(e) => {
                 send(&mut w, &json!({"type":"denied"})).await?;
@@ -187,9 +190,14 @@ async fn session(app: App, accept: TlsAcceptor, sock: TcpStream, cert: String) -
             _=deck.changed()=>need_deck=true,
             _=stats.changed()=>need_stats=true,
             _=tokio::time::sleep(Duration::from_secs(10))=>{},
-            line=tokio_util_lines(&mut reader,&mut buf)=>{
+            line=read_line(&mut reader,&mut buf)=>{
                 let event:Event=serde_json::from_slice(&line?)?;
                 last=Instant::now();
+                if let Event::Screen{width,height}=event{
+                    if (1..=16000).contains(&width) && (1..=16000).contains(&height){
+                        app.aspect.store((width as usize*1000/height as usize).clamp(1000,3000),std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
                 if let Event::Press{rev,id,key}=event{
                     let action={
                         let d=app.deck.borrow();
@@ -201,7 +209,7 @@ async fn session(app: App, accept: TlsAcceptor, sock: TcpStream, cert: String) -
                         if let Ok(permit)=lock.try_acquire_owned(){
                             tokio::task::spawn_blocking(move||{
                                 let _permit=permit;
-                                actions::execute(&a,&mut None,false).is_ok()
+                                actions::execute(&a,&mut None).is_ok()
                             }).await.unwrap_or(false)
                         }else{false}
                     }else{false};
@@ -212,31 +220,26 @@ async fn session(app: App, accept: TlsAcceptor, sock: TcpStream, cert: String) -
     }
 }
 // Keep partial bytes across select! cancellation; never allocate an unbounded input line.
-fn tokio_util_lines<'a, R: tokio::io::AsyncBufRead + Unpin + 'a>(
-    r: &'a mut R,
-    buf: &'a mut Vec<u8>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<Vec<u8>>> + Send + 'a>>
-where
-    R: Send,
-{
-    Box::pin(async move {
-        loop {
-            let chunk = r.fill_buf().await?;
-            if chunk.is_empty() {
-                return Err(invalid("disconnected"));
-            }
-            let end = chunk.iter().position(|c| *c == b'\n');
-            let n = end.unwrap_or(chunk.len());
-            if n + buf.len() > 2048 {
-                return Err(invalid("oversized line"));
-            }
-            buf.extend_from_slice(&chunk[..n]);
-            r.consume(n + usize::from(end.is_some()));
-            if end.is_some() {
-                return Ok(std::mem::take(buf));
-            }
+async fn read_line<R: tokio::io::AsyncBufRead + Unpin>(
+    r: &mut R,
+    buf: &mut Vec<u8>,
+) -> io::Result<Vec<u8>> {
+    loop {
+        let chunk = r.fill_buf().await?;
+        if chunk.is_empty() {
+            return Err(invalid("disconnected"));
         }
-    })
+        let end = chunk.iter().position(|c| *c == b'\n');
+        let n = end.unwrap_or(chunk.len());
+        if n + buf.len() > 2048 {
+            return Err(invalid("oversized line"));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        r.consume(n + usize::from(end.is_some()));
+        if end.is_some() {
+            return Ok(std::mem::take(buf));
+        }
+    }
 }
 pub async fn listen(app: App, local: bool) -> io::Result<()> {
     let (der, key) = match read("identity.json") {

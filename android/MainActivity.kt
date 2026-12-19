@@ -83,6 +83,7 @@ class MainActivity : Activity() {
     override fun onStart(){ super.onStart();active=true;if(loaded)resumeLink() }
     override fun onStop(){ active=false;stopLink();super.onStop() }
     override fun onDestroy(){ write.shutdownNow();view.destroy();super.onDestroy() }
+    @Suppress("DEPRECATION")
     override fun onWindowFocusChanged(hasFocus:Boolean){
         super.onWindowFocusChanged(hasFocus)
         if(hasFocus)window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
@@ -119,7 +120,12 @@ class MainActivity : Activity() {
             }
             runOnUiThread { connect(ip,true) }
         }
-        @JavascriptInterface fun retry(){runOnUiThread{resumeLink()}}
+        @JavascriptInterface fun screen(width:Int,height:Int){
+            val s=socket ?: return
+            write.execute {
+                if(s===socket && ready)send(s,JSONObject().put("type","screen").put("width",width).put("height",height).toString())
+            }
+        }
         @JavascriptInterface fun cancel(){runOnUiThread{stopLink()}}
         @JavascriptInterface fun clear(){
             runOnUiThread{stopLink();prefs.edit().clear().apply();message("setup")}
@@ -163,7 +169,7 @@ class MainActivity : Activity() {
                         val leaf=digest(s.session.peerCertificates[0].encoded)
                         if(initial)send(s,"{\"type\":\"pair\"}")
                         else send(s,JSONObject().put("type","login").put("token",prefs.getString("token","")).toString())
-                        val input=BufferedInputStream(s.inputStream,32768)
+                        val input=BufferedReader(InputStreamReader(s.inputStream,Charsets.UTF_8),32768)
                         var compared=false
                         while(gen==epoch.get()){
                             val msg=readMessage(input)
@@ -205,13 +211,21 @@ class MainActivity : Activity() {
             }
         }.start()
     }
-    private fun readMessage(input:BufferedInputStream):JSONObject {
-        val bytes=ByteArrayOutputStream()
-        while(bytes.size()<5_500_000){
-            val b=input.read()
-            if(b<0)throw EOFException()
-            if(b==10)return JSONObject(bytes.toString("UTF-8"))
-            bytes.write(b)
+    private fun readMessage(input:BufferedReader):JSONObject {
+        val text=StringBuilder()
+        val block=CharArray(8192)
+        while(text.length<5_500_000){
+            input.mark(block.size)
+            val count=input.read(block)
+            if(count<0)throw EOFException()
+            for(i in 0 until count) {
+                if(block[i]=='\n'){
+                    text.append(block,0,i)
+                    if(i+1<count){input.reset();input.skip((i+1).toLong())}
+                    return JSONObject(text.toString())
+                }
+            }
+            text.append(block,0,count)
         }
         throw IOException("message too large")
     }

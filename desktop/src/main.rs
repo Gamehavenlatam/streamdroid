@@ -52,6 +52,7 @@ struct Core {
     pair: Mutex<link::Pairing>,
     input: Arc<Semaphore>,
     online: AtomicUsize,
+    aspect: AtomicUsize,
     listening: AtomicBool,
     secret: String,
 }
@@ -131,7 +132,7 @@ async fn status(State(app): State<App>) -> Json<Value> {
             .collect();
     }
     Json(
-        json!({"stats":*app.stats.borrow(),"online":app.online.load(Ordering::Relaxed)>0,"paired":!app.auth.borrow().is_empty(),"listening":app.listening.load(Ordering::Relaxed),"remaining":p.remaining(),"pending":p.status(),"ips":ips}),
+        json!({"stats":*app.stats.borrow(),"online":app.online.load(Ordering::Relaxed)>0,"aspect":app.aspect.load(Ordering::Relaxed),"paired":!app.auth.borrow().is_empty(),"listening":app.listening.load(Ordering::Relaxed),"remaining":p.remaining(),"pending":p.status(),"ips":ips}),
     )
 }
 #[derive(serde::Deserialize)]
@@ -235,6 +236,7 @@ async fn run() -> io::Result<()> {
         .0,
         pair: Default::default(),
         online: AtomicUsize::new(0),
+        aspect: AtomicUsize::new(0),
         listening: AtomicBool::new(false),
         secret: platform::random_token()?,
         input: Arc::new(Semaphore::new(1)),

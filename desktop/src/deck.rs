@@ -88,7 +88,7 @@ impl Deck {
                 }
                 match (&*t.kind, &t.action) {
                     ("button", Some(a)) => a
-                        .validate(false)
+                        .validate()
                         .map_err(|e| invalid(format!("{} · {} · {}", page.name, t.label, e)))?,
                     ("clock" | "media" | "photo" | "cpu" | "gpu" | "ram" | "tabs", None) => (),
                     _ => return Err(invalid("지원하지 않는 버튼 또는 위젯입니다.")),

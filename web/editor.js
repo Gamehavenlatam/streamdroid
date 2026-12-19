@@ -68,8 +68,9 @@ bind('save',save);
 window.addEventListener('beforeunload',e=>{if(deck&&JSON.stringify(deck)!==baseline){e.preventDefault();e.returnValue=''}});
 function fit(){
   const stage=$('#stage'),style=getComputedStyle(stage);
-  const w=Math.min(stage.clientWidth-2*parseFloat(style.paddingLeft),(stage.clientHeight-2*parseFloat(style.paddingTop))*5/3);
-  $('.frame').style.width=w+'px';$('.frame').style.height=w*.6+'px';
+  const aspect=latest.aspect/1000||5/3;
+  const w=Math.min(stage.clientWidth-2*parseFloat(style.paddingLeft),(stage.clientHeight-2*parseFloat(style.paddingTop))*aspect);
+  $('.frame').style.width=w+'px';$('.frame').style.height=w/aspect+'px';
 }
 new ResizeObserver(fit).observe($('#stage'));
 function switchTo(p){page=p;selected=null;draw()}
@@ -494,7 +495,8 @@ async function poll(){
   try{
     const data=await api('status');
     if(turn!==pollCounter)return;
-    latest=data;stats=data.stats;updateStats(box,stats);
+    const resized=data.aspect!==latest.aspect;
+    latest=data;stats=data.stats;updateStats(box,stats);if(resized)fit();
     $('#connect span').textContent=latest.online?'연결됨':latest.paired?'오프라인':'휴대폰 연결';
     $('#connect').classList.toggle('online',latest.online);
     if(mode==='pair')pairView();

@@ -17,6 +17,8 @@ function draw(p){
     if(connected&&setup.hidden)Phone.press(t.id,key,rev);
   }});
 }
+function reportSize(){if(connected)Phone.screen(pad.clientWidth,pad.clientHeight)}
+window.addEventListener('resize',reportSize);
 function backToSettings(){
   if(connected&&menu){menu=false;setup.hidden=true;return}
   menu=true;
@@ -28,7 +30,7 @@ function receive(raw){
   if(typeof m.ip==='string')hasPC=!!m.ip;
   switch(m.type){
     case 'setup':
-      connected=false;menu=false;show('setup',m.info||intro);break;
+      connected=false;menu=false;pad.textContent='';stats={};lastApp=null;show('setup',m.info||intro);break;
     case 'connecting':
       connected=false;
       if(!menu)show('connecting',m.info+' 연결 중…');
@@ -39,7 +41,7 @@ function receive(raw){
     case 'deck':
       connected=hasPC=true;
       if(!menu)setup.hidden=true;else show('menu','PC에 연결되었습니다.');
-      deck=m.deck;rev=m.rev;
+      deck=m.deck;rev=m.rev;reportSize();
       draw(deck.pages.find(p=>page&&p.id===page.id)||deck.pages[0]);break;
     case 'stats':
       if(m.song&&stats.song&&!('cover' in m.song))m.song.cover=stats.song.cover;

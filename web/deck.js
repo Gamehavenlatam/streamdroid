@@ -24,7 +24,7 @@ function scenery(sunset, color) {
   const n = document.createElementNS('http://www.w3.org/2000/svg','svg');
   const id = 'view'+(++sceneId);
   n.setAttribute('viewBox','0 0 340 200');
-  n.setAttribute('preserveAspectRatio','none');
+  n.setAttribute('preserveAspectRatio','xMidYMid slice');
   n.setAttribute('class','scene');
   const grad=(key,colors,radial=false)=>{
     const tag=radial?'radialGradient':'linearGradient';
