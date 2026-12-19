@@ -1,6 +1,14 @@
 'use strict';
 const box=$('#canvas'), modal=$('#modal'), dialog=$('#dialogBody'), panel=$('#panel');
-const kinds={button:['버튼','SquareMousePointer'],clock:['시계','Clock'],media:['미디어','Music2'],photo:['사진','Image'],cpu:['CPU','Cpu'],gpu:['GPU','ChartNoAxesColumn'],ram:['RAM','MemoryStick'],tabs:['페이지 탭','PanelsTopLeft']};
+// Preserve the original wire kinds, including decks created by 0.1.0.
+const kinds={button:['버튼','SquareMousePointer'],clock:['시계','Clock'],media:['재생 제어','Music2'],photo:['미디어','Video'],cpu:['CPU','Cpu'],gpu:['GPU','ChartNoAxesColumn'],ram:['RAM','MemoryStick'],tabs:['페이지 탭','PanelsTopLeft']};
+function migrateLabels(d){
+  for(const page of d.pages)for(const t of page.items){
+    if(t.kind==='photo'&&t.label==='사진')t.label='미디어';
+    if(t.kind==='media'&&t.label==='미디어')t.label='재생 제어';
+  }
+  return d;
+}
 const actionNames={hotkey:'단축키',launch:'프로그램 실행',open:'URL · 파일 · 폴더',media:'미디어 제어',text:'텍스트 입력',key:'키 반복',mouse:'마우스',sequence:'연속 동작'};
 const mediaNames={play_pause:'재생 / 일시정지',previous:'이전 곡',next:'다음 곡',stop:'정지',volume_up:'음량 높이기',volume_down:'음량 낮추기',mute:'음소거'};
 let deck,rev,page,selected,baseline,stats={},startup,mode='',snap=true,preview=false,drag,latest={},saving=false;
@@ -274,13 +282,48 @@ function range(parent,name,prop,max){
   const r=field(parent,'',deck[prop],x=>{deck[prop]=+x;v.textContent=x+' px';drawCanvas()},'range');
   r.min=0;r.max=max;r.value=deck[prop];r.parentNode.prepend(l);
 }
+const maxMediaSize=100*1024*1024;
+async function uploadMedia(file){
+  if(!file.size||file.size>maxMediaSize)throw Error('파일당 최대 100 MB까지 지원합니다.');
+  const res=await fetch('/api/media',{method:'POST',headers:{'X-StreamDroid':$('meta[name=session]').content,'Content-Type':'application/octet-stream'},body:file});
+  if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'미디어를 저장할 수 없습니다.');
+  return (await res.json()).id;
+}
+async function mediaPicker(t){
+  const input=el('input');input.type='file';input.accept='.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm';
+  input.onchange=async()=>{
+    const file=input.files[0];if(!file)return;
+    const label=$('#pickMedia span');
+    if(label)label.textContent='불러오는 중…';
+    const video=/\.(mp4|webm)$/i.test(file.name);
+    const test=el(video?'video':'img'), url=URL.createObjectURL(file);
+    try{
+      if(file.size>maxMediaSize)throw Error('파일당 최대 100 MB까지 지원합니다.');
+      await new Promise((resolve,reject)=>{
+        test[video?'onloadeddata':'onload']=resolve;
+        test.onerror=()=>reject(Error(video?'재생할 수 없는 동영상입니다. H.264 MP4 또는 WebM으로 시도하세요.':'지원하는 이미지 파일을 선택하세요.'));
+        if(video){test.muted=true;test.preload='auto'}
+        test.src=url;
+      });
+      const id=await uploadMedia(file);
+      if(!deck.pages.some(p=>p.items.includes(t)))return;
+      checkpoint();t.image='asset:'+id;draw();
+    }catch(e){error(e.message)}
+    finally{
+      test.onerror=null;test.removeAttribute('src');if(video)test.load();
+      URL.revokeObjectURL(url);
+      if(label)label.textContent='미디어 선택';
+    }
+  };
+  input.click();
+}
 function imagePicker(t){
   const f=el('input');f.type='file';f.accept='image/jpeg,image/webp,image/png';
   f.onchange=async()=>{
     try{
       if(!f.files[0])return;
       const bmp=await createImageBitmap(f.files[0]);
-      const cv=el('canvas'),scale=Math.min(1,(t.kind==='photo'?1000:196)/Math.max(bmp.width,bmp.height));
+      const cv=el('canvas'),scale=Math.min(1,196/Math.max(bmp.width,bmp.height));
       cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
       const ctx=cv.getContext('2d');
       ctx.fillStyle=t.color;ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(bmp,0,0,cv.width,cv.height);bmp.close();
@@ -364,6 +407,19 @@ function inspect(){
   }
   updateCoords();
   if(t.kind==='button')actionEditor(t);
+  if(t.kind==='photo'){
+    s=section('미디어 파일');
+    const pick=btn(t.image?'미디어 교체':'미디어 선택','Upload',()=>mediaPicker(t));pick.id='pickMedia';
+    const clear=btn('미디어 지우기','X',()=>{checkpoint();t.image='';draw()},'square');
+    clear.hidden=!t.image;bar(s,pick,clear);
+    s.append(el('p','help','JPG · PNG · GIF · WebP(움직이는 이미지 포함) · MP4 · WebM / 최대 100 MB'));
+    if(t.image){
+      const format=t.image.startsWith('asset:')?t.image.split('.').pop().toUpperCase():'JPG';
+      const mode=el('p','help',format+(['MP4','WEBM'].includes(format)?' · 음소거 반복 재생':''));
+      mode.style.marginBottom='12px';s.append(mode);
+      field(s,'화면 맞춤',t.fit||'cover',x=>{t.fit=x;drawCanvas()},'select',{cover:'가득 채우기',contain:'전체 보기',fill:'크기에 맞춰 늘이기'});
+    }
+  }
   s=section('스타일');
   const pair=fields(s);
   for(const [k,name] of [['color','배경색'],['tint','강조색']]){
@@ -376,9 +432,9 @@ function inspect(){
     b.className='swatch'+(c===t.color?' chosen':'');b.style.background=c;palette.append(b);
   }
   s.append(palette);
-  if(['photo','button'].includes(t.kind)){
+  if(t.kind==='button'){
     const row=el('div','actionbar');row.style.marginTop='14px';
-    row.append(btn(t.kind==='photo'?'사진 선택':'아이콘 업로드','Image',()=>imagePicker(t)));
+    row.append(btn('아이콘 업로드','Image',()=>imagePicker(t)));
     if(t.image)row.append(btn('지우기','X',()=>{checkpoint();t.image='';draw()},'square'));
     s.append(row);
   }
@@ -429,6 +485,48 @@ bind('theme',()=>{
   $('#theme').replaceChildren(icon(light?'Moon':'Sun'));localStorage.setItem('theme',document.documentElement.dataset.theme);
 });
 if(localStorage.getItem('theme')==='light')$('#theme').click();
+// With media, keep the JSON manifest small and append each original file once.
+// The fixed prefix is SD02 followed by eight hexadecimal digits (manifest byte size).
+function mediaIds(d){
+  return [...new Set(d.pages.flatMap(p=>p.items).map(t=>t.image||'')
+    .filter(x=>x.startsWith('asset:')).map(x=>x.slice(6)))];
+}
+async function exportBackup(){
+  try{
+    const d=structuredClone(deck),ids=mediaIds(d);
+    let file;
+    if(!ids.length)file=new Blob([JSON.stringify(d)],{type:'application/json'});
+    else{
+      const assets=[],blobs=[];
+      for(const id of ids){
+        const blob=await mediaBlob(id);
+        blobs.push(blob);assets.push([id,blob.size]);
+      }
+      const manifest=new Blob([JSON.stringify({deck:d,assets})]);
+      file=new Blob(['SD02'+manifest.size.toString(16).padStart(8,'0'),manifest,...blobs],{type:'application/octet-stream'});
+    }
+    const a=el('a');a.download=ids.length?'backup.streamdroid':'streamdroid.json';
+    a.href=URL.createObjectURL(file);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  }catch(e){error(e.message)}
+}
+async function readBackup(file){
+  const header=await file.slice(0,12).text();
+  if(!/^SD02[0-9a-f]{8}$/.test(header)){
+    if(file.size>6000000)throw Error();
+    return {deck:JSON.parse(await file.text()),assets:[],offset:0};
+  }
+  const offset=12+parseInt(header.slice(4),16);
+  if(offset>6000000||offset>file.size)throw Error();
+  const {deck:d,assets}=JSON.parse(await file.slice(12,offset).text());
+  const needed=new Set(mediaIds(d));
+  let end=offset;
+  for(const [id,size] of assets){
+    if(!needed.delete(id)||!mediaPattern.test(id)||!Number.isInteger(size)||size<=0||size>maxMediaSize)throw Error();
+    end+=size;
+  }
+  if(needed.size||end!==file.size)throw Error();
+  return {deck:d,assets,offset};
+}
 bind('options',()=>{
   openDialog('options','설정 및 백업');
   const l=el('label','row','Windows 로그인 시 트레이에서 시작');
@@ -438,19 +536,21 @@ bind('options',()=>{
     catch(e){check.checked=startup;error(e.message)}
   };
   l.append(check);dialog.append(l);
-  bar(dialog,btn('JSON 내보내기','FileDown',()=>{
-    const a=el('a');a.download='streamdroid.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(deck,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
-  }),btn('JSON 불러오기','FileUp',()=>$('#load').click()));
-  dialog.append(el('p','', '백업에는 개인 사진, 실행 경로, 입력할 문구가 포함됩니다. 신뢰하는 백업만 불러오고 저장 전에 동작을 확인하세요.'));
+  bar(dialog,btn('백업 내보내기','FileDown',exportBackup),btn('백업 불러오기','FileUp',()=>$('#load').click()));
+  dialog.append(el('p','', '미디어가 있으면 원본을 담은 .streamdroid 파일로, 없으면 JSON으로 저장됩니다. 백업에는 실행 경로와 입력 문구가 포함됩니다. 신뢰하는 백업만 사용하세요.'));
 });
 $('#load').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{
-    if(f.size>6000000)throw Error();
-    const d=JSON.parse(await f.text());
+    const {deck:d,assets,offset}=await readBackup(f);
     if(!Array.isArray(d.pages)||!d.pages.length||!d.pages.every(p=>Array.isArray(p.items)&&p.items.every(t=>Object.hasOwn(kinds,t.kind)&&typeof t.id==='string'&&typeof t.label==='string'&&(t.kind!=='button'||Object.hasOwn(actionNames,t.action.kind)))))throw Error();
     if(!confirm('현재 편집 내용을 이 백업으로 바꿀까요? 저장하면 휴대폰에 적용됩니다.'))return;
-    checkpoint();deck=d;modal.close();switchTo(deck.pages[0]);
+    let pos=offset;
+    for(const [id,size] of assets){
+      if(await uploadMedia(f.slice(pos,pos+size))!==id)throw Error();
+      pos+=size;
+    }
+    checkpoint();deck=migrateLabels(d);modal.close();switchTo(deck.pages[0]);
   }catch{error('StreamDroid 백업 파일을 선택하세요.')}
 };
 
@@ -504,7 +604,7 @@ async function poll(){
 }
 async function start(){
   const data=await api('editor');
-  deck=data.deck;rev=data.rev;startup=data.startup;
+  deck=migrateLabels(data.deck);rev=data.rev;startup=data.startup;
   $('#dry').hidden=!data.dry;baseline=JSON.stringify(deck);
   page=deck.pages[0];draw();
   await poll();setInterval(poll,1100);

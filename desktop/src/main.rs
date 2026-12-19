@@ -2,6 +2,7 @@
 mod actions;
 mod deck;
 mod link;
+mod media;
 mod platform;
 mod stats;
 mod tray;
@@ -34,6 +35,8 @@ use tokio::sync::{watch, Semaphore};
 const PHONE_PORT: u16 = 48156;
 const EDITOR: &str = "127.0.0.1:48155";
 const URL: &str = "http://127.0.0.1:48155";
+const TEST_EDITOR: &str = "127.0.0.1:49355";
+const TEST_PHONE: u16 = 49356;
 static DATA: OnceLock<PathBuf> = OnceLock::new();
 static WEB: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../web");
 fn read(name: &str) -> io::Result<Vec<u8>> {
@@ -46,6 +49,7 @@ fn store(name: &str, data: &[u8]) -> io::Result<()> {
     fs::rename(tmp, root.join(name))
 }
 struct Core {
+    editor_address: &'static str,
     deck: watch::Sender<(u64, Deck)>,
     stats: watch::Sender<Value>,
     auth: watch::Sender<String>,
@@ -73,9 +77,10 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
                 .unwrap_or("")
         };
         let api = req.uri().path().starts_with("/api/");
-        if header("host") != EDITOR
+        if header("host") != app.editor_address
             || (api && header("x-streamdroid") != app.secret)
-            || (req.method() == "POST" && header("origin") != URL)
+            || (req.method() == "POST"
+                && header("origin") != format!("http://{}", app.editor_address))
         {
             return StatusCode::FORBIDDEN.into_response();
         }
@@ -84,7 +89,7 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    h.insert(header::CONTENT_SECURITY_POLICY,"default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".parse().unwrap());
+    h.insert(header::CONTENT_SECURITY_POLICY,"default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".parse().unwrap());
     res
 }
 async fn assets(State(app): State<App>, req: Request) -> Response {
@@ -141,7 +146,11 @@ struct Save {
     deck: Deck,
 }
 async fn save(State(app): State<App>, Json(data): Json<Save>) -> Response {
-    if let Err(e) = data.deck.validate() {
+    if let Err(e) = data
+        .deck
+        .validate()
+        .and_then(|_| media::check_files(&data.deck))
+    {
         return fail(e);
     }
     let mut error = None;
@@ -199,12 +208,18 @@ async fn control(State(app): State<App>, Json(v): Json<Value>) -> Response {
 }
 async fn run() -> io::Result<()> {
     let flag = |s: &str| std::env::args().any(|a| a == s);
-    let local = flag("--local-only");
-    let quiet = flag("--background");
-    actions::set_dry_run(flag("--dry-run"));
-    let listener = match tokio::net::TcpListener::bind(EDITOR).await {
+    let isolated = flag("--test-instance");
+    if isolated && std::env::var_os("STREAMDROID_DATA").is_none() {
+        return Err(http::invalid("Set STREAMDROID_DATA for test runs."));
+    }
+    let local = isolated || flag("--local-only");
+    let quiet = isolated || flag("--background");
+    actions::set_dry_run(isolated || flag("--dry-run"));
+    let editor_address = if isolated { TEST_EDITOR } else { EDITOR };
+    let phone_port = if isolated { TEST_PHONE } else { PHONE_PORT };
+    let listener = match tokio::net::TcpListener::bind(editor_address).await {
         Ok(l) => l,
-        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse && !isolated => {
             if !quiet {
                 platform::open(URL)?;
             }
@@ -228,6 +243,7 @@ async fn run() -> io::Result<()> {
     };
     deck.validate()?;
     let app = Arc::new(Core {
+        editor_address,
         deck: watch::channel((1, deck)).0,
         stats: watch::channel(json!({"type":"stats"})).0,
         auth: watch::channel(
@@ -244,7 +260,7 @@ async fn run() -> io::Result<()> {
     stats::start(app.clone());
     let mobile = app.clone();
     tokio::spawn(async move {
-        if let Err(e) = link::listen(mobile.clone(), local).await {
+        if let Err(e) = link::listen(mobile.clone(), local, phone_port).await {
             mobile.listening.store(false, Ordering::Relaxed);
             eprintln!("Phone connection failed: {e}");
         }
@@ -254,11 +270,16 @@ async fn run() -> io::Result<()> {
         .route("/api/status", get(status))
         .route("/api/save", post(save))
         .route("/api/control", post(control))
+        .route(
+            "/api/media",
+            post(media::upload).layer(DefaultBodyLimit::max(media::MAX_BYTES)),
+        )
+        .route("/api/media/{name}", get(media::get_file))
         .fallback(get(assets))
         .layer(DefaultBodyLimit::max(6_000_000))
         .layer(middleware::from_fn_with_state(app.clone(), protect))
         .with_state(app);
-    if !flag("--no-tray") {
+    if !isolated && !flag("--no-tray") {
         std::thread::spawn(tray::run);
     }
     if !quiet {

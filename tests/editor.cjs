@@ -1,4 +1,4 @@
-// Run against a fresh, disposable StreamDroid --local-only --dry-run session.
+// Run against a fresh, disposable StreamDroid --test-instance --dry-run session.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
     p.setDefaultTimeout(6000);
     const errors=[];
     p.on('pageerror',e=>errors.push(e.message));
-    await p.goto('http://127.0.0.1:48155/');
+    await p.goto('http://127.0.0.1:49355/');
     await p.waitForSelector('.tile');
     assert(await p.locator('#dry').isVisible(),'requires --dry-run');
     const tile=p.locator('.tile[data-kind=clock]').first();

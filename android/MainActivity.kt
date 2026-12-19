@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private val write = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var socket: SSLSocket? = null
     @Volatile private var ready = false
+    @Volatile private var mediaIds = emptySet<String>()
+    private val mediaLock = Any()
+    private val mediaPattern = Regex("[a-f0-9]{64}\\.(jpg|png|webp|gif|mp4|webm)")
     private var loaded = false
     private var active = false
 
@@ -50,6 +53,7 @@ class MainActivity : Activity() {
         view.setBackgroundColor(0xff10121a.toInt())
         view.settings.apply {
             javaScriptEnabled = true
+            mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
             blockNetworkLoads = true
@@ -59,6 +63,7 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest) = true
             override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse {
                 val file = request.url.toString().removePrefix(ORIGIN)
+                if (file.startsWith("api/media/")) return mediaResponse(file.removePrefix("api/media/"))
                 val mime = when(file) {
                     "icons.js","deck.js","phone.js" -> "text/javascript"
                     "deck.css" -> "text/css"
@@ -96,6 +101,7 @@ class MainActivity : Activity() {
     private fun stopLink(){
         epoch.incrementAndGet()
         ready=false
+        mediaIds=emptySet()
         val s=socket
         socket=null
         if(s!=null) Thread { runCatching{s.close()} }.start()
@@ -146,6 +152,84 @@ class MainActivity : Activity() {
         try {s.outputStream.write((line+"\n").toByteArray());s.outputStream.flush()}
         catch(_:IOException){runCatching{s.close()}}
     }
+    private fun updateMedia(deck:JSONObject){
+        val ids=mutableSetOf<String>()
+        val pages=deck.getJSONArray("pages")
+        for(i in 0 until pages.length()){
+            val items=pages.getJSONObject(i).getJSONArray("items")
+            for(j in 0 until items.length()){
+                val tile=items.getJSONObject(j)
+                val image=tile.optString("image")
+                if(tile.optString("kind")=="photo" && image.startsWith("asset:")){
+                    val name=image.substring(6)
+                    if(mediaPattern.matches(name))ids.add(name)
+                }
+            }
+        }
+        mediaIds=ids
+    }
+    // The renderer can only request objects referenced by the current deck.
+    // Cache files privately, outside the WebView, and verify them before use.
+    private fun mediaResponse(name:String):WebResourceResponse {
+        fun missing()=WebResourceResponse("text/plain","UTF-8",404,"Unavailable",emptyMap(),null)
+        if(!ready || name !in mediaIds || !mediaPattern.matches(name))return missing()
+        val gen=epoch.get()
+        return try {
+            val file=synchronized(mediaLock){
+                val dir=File(cacheDir,"media").apply{mkdirs()}
+                val target=File(dir,name)
+                if(!target.isFile){
+                    val temp=File.createTempFile("download-", ".part",dir)
+                    try{
+                        download(name,temp,gen)
+                        check(gen==epoch.get() && ready && name in mediaIds)
+                        check(temp.renameTo(target))
+                    }finally{temp.delete()}
+                    var total=target.length()
+                    dir.listFiles()?.filter{it!=target}?.sortedByDescending{it.lastModified()}?.forEach{
+                        total+=it.length()
+                        if(total>300L*1024*1024)it.delete()
+                    }
+                }
+                target.setLastModified(System.currentTimeMillis())
+                target
+            }
+            if(!ready || gen!=epoch.get() || name !in mediaIds)return missing()
+            val mime=when(file.extension){
+                "jpg"->"image/jpeg"
+                "mp4","webm"->"video/"+file.extension
+                else->"image/"+file.extension
+            }
+            WebResourceResponse(mime,null,200,"OK",mapOf("Cache-Control" to "no-store","Content-Length" to file.length().toString()),file.inputStream())
+        }catch(_:Exception){missing()}
+    }
+    private fun download(name:String,dest:File,gen:Int) {
+        val pc=prefs.all
+        val pin=pc["pin"] as String
+        require(pin.isNotEmpty() && epoch.get()==gen && ready && name in mediaIds)
+        val ssl=SSLContext.getInstance("TLS")
+        ssl.init(null,arrayOf(Trust(pin)),null)
+        (ssl.socketFactory.createSocket() as SSLSocket).use {s->
+            s.soTimeout=15000
+            s.connect(InetSocketAddress(pc["ip"] as String,PORT),4500)
+            s.startHandshake()
+            send(s,JSONObject().put("type","media").put("token",pc["token"]).put("name",name).toString())
+            val input=DataInputStream(BufferedInputStream(s.inputStream,65536))
+            var left=input.readInt()
+            require(left in 1..100*1024*1024)
+            val hash=MessageDigest.getInstance("SHA-256")
+            val buf=ByteArray(65536)
+            dest.outputStream().use {out->
+                while(left>0){
+                    check(gen==epoch.get() && ready && name in mediaIds)
+                    val n=input.read(buf,0,minOf(left,buf.size))
+                    if(n<1)throw EOFException()
+                    out.write(buf,0,n);hash.update(buf,0,n);left-=n
+                }
+            }
+            check(hash.digest().joinToString(""){"%02x".format(it)}==name.substringBefore('.'))
+        }
+    }
     private fun connect(ip:String,pair:Boolean){
         stopLink()
         val gen=epoch.get()
@@ -194,7 +278,7 @@ class MainActivity : Activity() {
                                 }
                                 "deck","stats","ack" -> {
                                     check(!initial)
-                                    if(type=="deck")ready=true
+                                    if(type=="deck"){updateMedia(msg.getJSONObject("deck"));ready=true}
                                     emit(msg,gen)
                                 }
                             }

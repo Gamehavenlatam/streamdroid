@@ -14,6 +14,7 @@ svg{display:block;flex:none}
 .tile.good .face{box-shadow:inset 0 0 0 2px #6becbe}
 .tile.bad .face{box-shadow:inset 0 0 0 2px #ff626f}
 .scene,.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.media-status{position:relative;z-index:1;font-size:.42em;padding:.5em .8em;background:#141521ba;border-radius:.6em;color:#fff;word-break:keep-all}
 .clock-copy{position:absolute;left:8.5%;top:15%;text-align:left;font-weight:500;text-shadow:0 1px 12px #10152b40;white-space:nowrap}
 .clock-time{font-size:3.7em;font-weight:400;letter-spacing:-.055em;line-height:1.2;font-variant-numeric:tabular-nums;margin-top:.035em}
 .clock-date{font-size:.92em;letter-spacing:.025em}

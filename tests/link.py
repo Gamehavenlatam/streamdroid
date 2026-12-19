@@ -1,5 +1,6 @@
 """Windows smoke test using the same wire format as MainActivity, with no real input."""
 import hashlib
+import base64
 import json
 from pathlib import Path
 import re
@@ -13,7 +14,7 @@ import time
 import urllib.request
 import urllib.error
 
-url = "http://127.0.0.1:48155"
+url = "http://127.0.0.1:49355"
 headers = {"Origin": url, "Content-Type": "application/json"}
 binary = Path(sys.argv[1]).resolve()
 
@@ -66,7 +67,7 @@ def exercise():
     context.verify_mode = ssl.CERT_NONE
 
     def connect():
-        return context.wrap_socket(socket.create_connection(("127.0.0.1", 48156), timeout=6))
+        return context.wrap_socket(socket.create_connection(("127.0.0.1", 49356), timeout=6))
 
     with connect() as conn, conn.makefile("rb") as stream:
         cert = conn.getpeercert(True)
@@ -81,10 +82,33 @@ def exercise():
         assert '"action"' not in json.dumps(initial)
         send(conn, type="screen", width=1920, height=1080)
         data = api("editor")
+        raw = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+        req = urllib.request.Request(url+"/api/media", raw,
+                                     {**headers, "Content-Type":"image/gif"})
+        with urllib.request.urlopen(req, timeout=5) as response:
+            asset = json.load(response)["id"]
+        assert asset == hashlib.sha256(raw).hexdigest()+".gif"
+
+        def fetch_media(secret, allowed):
+            with connect() as media, media.makefile("rb") as content:
+                assert cert == media.getpeercert(True)
+                send(media, type="media", token=secret, name=asset)
+                if allowed:
+                    assert int.from_bytes(content.read(4),"big")==len(raw)
+                    assert content.read(len(raw))==raw
+                else:
+                    assert not content.read(1)
+
+        fetch_media(token, False)  # An upload is private until it is in the saved deck.
+        widget = next(t for t in data["deck"]["pages"][0]["items"] if t["kind"]=="photo")
+        widget["image"]="asset:"+asset
+        widget["fit"]="contain"
         data["deck"]["pages"][0]["items"][0]["w"] = 177
         api("save", data)
         update = receive(stream, "deck")
         assert update["deck"]["pages"][0]["items"][0]["w"] == 177
+        fetch_media("wrong", False)
+        fetch_media(token, True)
         api("save", data, status=400)
         tile = next(t for t in update["deck"]["pages"][0]["items"] if t["kind"] == "button")
         for rev, accepted in [(initial["rev"], False), (update["rev"], True)]:
@@ -96,19 +120,20 @@ def exercise():
         send(conn, type="login", token=token)
         receive(stream, "deck")
         api("control", {"op": "revoke"})
+        fetch_media(token, False)
     with connect() as conn, conn.makefile("rb") as stream:
         assert cert == conn.getpeercert(True)
         send(conn, type="login", token=token)
         receive(stream, "revoked")
-    print("PASS editor access, comparison, pairing, live save, stale revision, action, reconnect and revoke")
+    print("PASS editor access, pairing, live save, media authorization and bytes, stale revision, action, reconnect and revoke")
 
 
 if __name__ == "__main__":
-    for port in (48155, 48156):
+    for port in (49355, 49356):
         with socket.socket() as check:
             check.bind(("127.0.0.1", port))
     with tempfile.TemporaryDirectory() as folder:
-        proc = subprocess.Popen([binary, "--local-only", "--dry-run", "--background", "--no-tray"],
+        proc = subprocess.Popen([binary, "--test-instance", "--dry-run", "--background", "--no-tray"],
                                 env={**os.environ, "STREAMDROID_DATA": folder})
         try:
             exercise()

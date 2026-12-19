@@ -16,6 +16,7 @@ cargo build --release --locked --manifest-path desktop/Cargo.toml
 | --- | --- |
 | `--background` | 시작할 때 편집기 브라우저를 열지 않습니다. |
 | `--local-only` | 휴대폰 포트도 루프백에만 바인딩합니다. Android 에뮬레이터에서는 10.0.2.2를 입력합니다. |
+| `--test-instance` | 테스트 전용 루프백 포트 49355와 49356을 사용합니다. 모의 실행, 백그라운드, 트레이 숨김이 자동 적용됩니다. 별도 `STREAMDROID_DATA` 경로를 지정해야 합니다. |
 | `--dry-run` | 동작을 검증하고 표준 오류에 기록합니다. 키 입력이나 프로그램 실행은 하지 않습니다. 테스트에 개인 데이터를 사용하지 마세요. |
 | `--no-tray` | 트레이를 표시하지 않습니다. 테스트 실행용입니다. |
 | `STREAMDROID_DATA` | 별도 데이터 디렉터리를 지정하는 환경 변수입니다. |
@@ -34,7 +35,7 @@ JDK 17과 Android SDK Platform 34, Build Tools 34.0.0, Kotlin 컴파일러가 �
 
 ## 통합 테스트
 
-이미 실행 중인 StreamDroid를 트레이에서 종료하고 실행합니다. Python 3 테스트는 임시 폴더와 루프백 서버를 사용하며 종료 시 테스트 프로세스를 정리합니다.
+Python 3 테스트는 임시 폴더와 별도 테스트 포트를 사용하며 종료 시 테스트 프로세스를 정리합니다. 기존 PC 프로그램의 포트에는 연결하지 않습니다.
 
 ```powershell
 python tests/link.py downloads/StreamDroid.exe
@@ -45,19 +46,24 @@ python tests/link.py downloads/StreamDroid.exe
 ```powershell
 npm install --no-save --no-package-lock playwright
 $env:STREAMDROID_DATA = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-$proc = Start-Process -FilePath .\downloads\StreamDroid.exe -ArgumentList '--background --no-tray --dry-run --local-only' -WindowStyle Hidden -PassThru
+$proc = Start-Process -FilePath .\downloads\StreamDroid.exe -ArgumentList '--test-instance --no-tray' -WindowStyle Hidden -PassThru
 try {
     Start-Sleep -Seconds 1
+    if ($proc.HasExited) { throw 'Test server did not start.' }
     node tests/editor.cjs
+    # FFmpeg가 PATH에 있다면 미디어 테스트도 실행할 수 있습니다.
+    ./tests/fixtures.ps1 -OutputDir $env:STREAMDROID_DATA
+    node tests/media.cjs $env:STREAMDROID_DATA
 } finally {
     if (!$proc.HasExited) { $proc.Kill() }
     Remove-Item Env:STREAMDROID_DATA
 }
 ```
 
-## 0.1.0에서 확인한 범위
+## 0.2.0에서 확인한 범위
 
-- Rust 단위 테스트 8개와 Python 연결 테스트를 통과했습니다. 승인 코드, 접근 제한, 화면비, 저장과 즉시 동기화, 오래된 덱 버전 거부, 재접속, 권한 취소를 포함합니다.
+- Rust 단위 테스트 10개와 Python 연결 테스트를 통과했습니다. 승인 코드, 접근 제한, 화면비, 저장과 즉시 동기화, 오래된 덱 버전 거부, 재접속, 미디어 파일 전송과 권한 취소를 포함합니다.
+- PC에서 GIF, 애니메이션 WebP, PNG, MP4, WebM을 등록하고 저장한 뒤 다시 불러오기와 미디어 포함 백업 복원을 확인했습니다. Android 14 에뮬레이터에서는 여러 시점의 화면을 비교해 애니메이션과 영상의 재생을 확인했습니다.
 - Edge에서 드래그와 크기 조절, 실행 취소와 다시 실행, 복제·삭제, 페이지, 버튼 동작 변경, 저장과 새로고침, 테마 전환, 375px 너비를 확인했습니다.
 - Android 14 에뮬레이터에서 Windows와 연결하고, 실제 상태 수신, 동작 전달, 레이아웃 갱신, 재접속 및 권한 해제를 확인했습니다. 개발 중 별도 테스트 프로그램의 실제 실행도 확인했습니다.
 - 실물 휴대폰과 공유기를 통한 연결, 구형 Android WebView, 각 게임의 입력 호환성은 검증하지 않았습니다.

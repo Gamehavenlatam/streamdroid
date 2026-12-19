@@ -30,7 +30,7 @@ function receive(raw){
   if(typeof m.ip==='string')hasPC=!!m.ip;
   switch(m.type){
     case 'setup':
-      connected=false;menu=false;pad.textContent='';stats={};lastApp=null;show('setup',m.info||intro);break;
+      connected=false;menu=false;releaseMedia(pad,new Set());pad.textContent='';stats={};lastApp=null;show('setup',m.info||intro);break;
     case 'connecting':
       connected=false;
       if(!menu)show('connecting',m.info+' 연결 중…');

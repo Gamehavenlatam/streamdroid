@@ -1,4 +1,4 @@
-use crate::{actions, http::invalid, platform, read, store, App, PHONE_PORT};
+use crate::{actions, http::invalid, platform, read, store, App};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -106,6 +106,7 @@ async fn pair(
 enum Hello {
     Pair,
     Login { token: String },
+    Media { token: String, name: String },
 }
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
@@ -141,6 +142,13 @@ async fn session(app: App, accept: TlsAcceptor, sock: TcpStream, cert: String) -
             }
         },
         Hello::Login { token } => digest(token.as_bytes()),
+        Hello::Media { token, name } => {
+            return timeout(
+                Duration::from_secs(180),
+                crate::media::transfer(&app, token, name, w),
+            )
+            .await?
+        }
     };
     let mut auth = app.auth.subscribe();
     if *auth.borrow_and_update() != hash {
@@ -241,7 +249,7 @@ async fn read_line<R: tokio::io::AsyncBufRead + Unpin>(
         }
     }
 }
-pub async fn listen(app: App, local: bool) -> io::Result<()> {
+pub async fn listen(app: App, local: bool, port: u16) -> io::Result<()> {
     let (der, key) = match read("identity.json") {
         Ok(bytes) => serde_json::from_slice::<(Vec<u8>, Vec<u8>)>(&bytes)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -266,8 +274,7 @@ pub async fn listen(app: App, local: bool) -> io::Result<()> {
     )
     .map_err(|e| invalid(e.to_string()))?;
     let accept = TlsAcceptor::from(Arc::new(cfg));
-    let server =
-        TcpListener::bind((if local { "127.0.0.1" } else { "0.0.0.0" }, PHONE_PORT)).await?;
+    let server = TcpListener::bind((if local { "127.0.0.1" } else { "0.0.0.0" }, port)).await?;
     let limit = Arc::new(Semaphore::new(12));
     app.listening
         .store(true, std::sync::atomic::Ordering::Relaxed);

@@ -34,6 +34,8 @@ pub struct Item {
     pub tint: String,
     #[serde(default)]
     pub image: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fit: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Action>,
 }
@@ -80,7 +82,11 @@ impl Deck {
                 {
                     return Err(invalid("버튼 위치나 크기가 범위를 벗어났습니다."));
                 }
+                if !matches!(t.fit.as_str(), "" | "cover" | "contain" | "fill") {
+                    return Err(invalid("미디어 맞춤 설정을 확인해 주세요."));
+                }
                 if !t.image.is_empty()
+                    && !(t.kind == "photo" && crate::media::valid(&t.image))
                     && (!t.image.starts_with("data:image/jpeg;base64,")
                         || t.image.len() > 1_500_000)
                 {
@@ -96,9 +102,17 @@ impl Deck {
             }
         }
         if serde_json::to_vec(self)?.len() > 5_000_000 {
-            return Err(invalid("덱 크기가 5 MB를 넘었습니다. 사진을 줄여 주세요."));
+            return Err(invalid(
+                "덱 설정이 5 MB를 넘었습니다. 아이콘이나 기존 사진을 줄여 주세요.",
+            ));
         }
         Ok(())
+    }
+    pub fn references(&self, name: &str) -> bool {
+        self.pages
+            .iter()
+            .flat_map(|p| &p.items)
+            .any(|t| t.kind == "photo" && t.image.strip_prefix("asset:") == Some(name))
     }
     // Never transmit private launcher arguments, typed text or foreground app rules.
     pub fn public(&self) -> Self {

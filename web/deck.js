@@ -74,7 +74,67 @@ function place(node,t,box) {
   node.style.setProperty('--radius',Number(box.dataset.radius)*Math.min(u,v)+'px');
   node.style.setProperty('--tile',t.color);node.style.setProperty('--fg',t.tint);
 }
+// Files are addressed by hash so moving/resizing a widget never re-uploads it.
+const mediaPattern=/^[a-f0-9]{64}\.(jpg|png|webp|gif|mp4|webm)$/;
+const activeMedia=new Map();
+async function mediaBlob(id){
+  if(!mediaPattern.test(id))throw Error('잘못된 미디어 주소입니다.');
+  const session=$('meta[name=session]');
+  const res=await fetch('/api/media/'+id,{headers:session?{'X-StreamDroid':session.content}:{}});
+  if(!res.ok)throw Error('미디어 파일을 불러오지 못했습니다.');
+  return res.blob();
+}
+function releaseMedia(box,keep){
+  box.querySelectorAll('video').forEach(v=>{v.onerror=null;v.pause();v.removeAttribute('src');v.load()});
+  activeMedia.forEach((entry,id)=>{
+    if(!keep.has(id)){
+      if(entry.url)URL.revokeObjectURL(entry.url);
+      activeMedia.delete(id);
+    }
+  });
+}
+async function renderMedia(f,t) {
+  if(!t.image){f.append(scenery(true,t.color));return}
+  if(!t.image.startsWith('asset:')){
+    const picture=img(t.image,'cover');picture.style.objectFit=t.fit||'cover';f.append(picture);return;
+  }
+  const id=t.image.slice(6), video=/\.(mp4|webm)$/.test(id);
+  const status=el('span','media-status','불러오는 중…');
+  f.append(status);
+  let entry=activeMedia.get(id);
+  if(!entry){
+    entry={};activeMedia.set(id,entry);
+    entry.ready=mediaBlob(id).then(blob=>{
+      if(activeMedia.get(id)===entry)entry.url=URL.createObjectURL(blob);
+    });
+  }
+  function fail(){
+    if(!f.isConnected)return;
+    status.textContent=video?'동영상을 재생할 수 없습니다':'미디어를 불러올 수 없습니다';
+    status.hidden=false;
+  }
+  try{
+    await entry.ready;
+    if(!f.isConnected||!entry.url)return;
+    const node=el(video?'video':'img','cover');
+    node.style.objectFit=t.fit||'cover';
+    node.onerror=()=>{node.remove();fail()};
+    if(video){
+      node.autoplay=true;node.loop=true;node.defaultMuted=true;node.muted=true;
+      node.playsInline=true;node.disablePictureInPicture=true;
+      node.onplaying=()=>status.hidden=true;
+    }else{
+      node.alt='';node.onload=()=>status.hidden=true;
+    }
+    f.append(node);node.src=entry.url;
+    if(video)node.play().catch(fail);
+  }catch{
+    if(activeMedia.get(id)===entry)activeMedia.delete(id);
+    fail();
+  }
+}
 function renderDeck(box,deck,page,handlers={}) {
+  releaseMedia(box,new Set(page.items.filter(t=>t.kind==='photo'&&t.image).map(t=>t.image.slice(6))));
   box.textContent='';box.style.backgroundColor=deck.bg;box.dataset.gap=deck.gap;box.dataset.radius=deck.radius;
   box.classList.toggle('editing',!!handlers.edit);
   const tiles=[];
@@ -87,7 +147,7 @@ function renderDeck(box,deck,page,handlers={}) {
       text.append(el('div','clock-date'),el('div','clock-time'));
       f.append(scenery(false,t.color),text);
     }else if(t.kind==='photo'){
-      f.append(t.image?img(t.image,'cover'):scenery(true,t.color));
+      renderMedia(f,t);
     }else if(['cpu','gpu','ram'].includes(t.kind)){
       f.innerHTML='<svg viewBox="0 0 100 100" class="meter"><g transform="rotate(-90 50 50)"><circle cx="50" cy="50" r="44" opacity=".16"/><circle cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></g></svg>';
       f.append(el('div','meter-label',t.label),el('div','meter-val','—'));
