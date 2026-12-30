@@ -527,5 +527,6 @@
   ],
   "bg": "#10121a",
   "gap": 8,
-  "radius": 13
+  "radius": 13,
+  "return_delay": 5
 }

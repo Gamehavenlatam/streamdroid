@@ -9,6 +9,12 @@ pub struct Deck {
     pub bg: String,
     pub gap: i32,
     pub radius: i32,
+    // Seconds after a matched app closes before returning to the first page (0 = never).
+    #[serde(default = "default_return_delay")]
+    pub return_delay: u32,
+}
+fn default_return_delay() -> u32 {
+    5
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -112,6 +118,7 @@ impl Deck {
         if !color(&self.bg)
             || !(0..=24).contains(&self.gap)
             || !(0..=42).contains(&self.radius)
+            || self.return_delay > 120
             || !(1..=16).contains(&self.pages.len())
         {
             return Err(invalid("Revisa la configuración del deck."));
@@ -277,6 +284,9 @@ mod tests {
         assert!(d.validate().is_err());
         d.pages[0].items.pop();
         d.pages[0].items[0].x = i32::MAX;
+        assert!(d.validate().is_err());
+        d.pages[0].items[0].x = 0;
+        d.return_delay = 121;
         assert!(d.validate().is_err());
     }
     #[test]

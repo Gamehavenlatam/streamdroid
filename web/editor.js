@@ -396,6 +396,8 @@ function inspect(){
     field(s,I18n.t('layout.background'),deck.bg,x=>{deck.bg=x;drawCanvas()},'color');
     range(s,I18n.t('layout.gap'),'gap',24);
     range(s,I18n.t('layout.radius'),'radius',42);
+    const rd=field(s,I18n.t('layout.returnDelay'),deck.return_delay??5,x=>{deck.return_delay=clamp(Math.round(x)||0,0,120);refreshState()},'number');
+    rd.min=0;rd.max=120;
     s=section(I18n.t('page.current'));
     bar(s,btn(I18n.t('page.settings'),'SlidersHorizontal',pageSettings));
     s.append(el('p','help',page.app?I18n.t('page.autoSwitchOn',{app:page.app}):I18n.t('page.autoSwitchHelp')));
