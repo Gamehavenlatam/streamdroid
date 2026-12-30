@@ -3,6 +3,7 @@ use crate::http::invalid;
 use serde::{Deserialize, Serialize};
 use std::{
     io,
+    path::Path,
     process::{Command, Stdio},
     time::Duration,
 };
@@ -275,6 +276,13 @@ pub fn execute(action: &Action, input: &mut Option<Box<dyn Input>>) -> io::Resul
         Action::Open { target } => open(target),
         Action::Launch { path, args } => {
             let mut c = Command::new(path);
+            // Run from the executable's own folder: some apps (e.g. OBS) resolve
+            // their data files relative to the working directory and fail otherwise.
+            if let Some(parent) = Path::new(path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    c.current_dir(parent);
+                }
+            }
             c.args(args);
             detach(c)
         }
