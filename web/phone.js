@@ -24,7 +24,7 @@ function draw(p){
   renderDeck(pad,deck,p,{stats,page:draw,press:(t,key)=>{
     if(connected&&setup.hidden)Phone.press(t.id,key,rev);
   }});
-  if(!p.items.length && deck.pages.length>1)notify(p.name+' · 좌우로 밀어 페이지 전환','page');
+  if(!p.items.length && deck.pages.length>1)notify(I18n.t('phone.pageHint',{name:p.name}),'page');
   else if($('#note').dataset.kind==='page')$('#note').hidden=true;
 }
 function reportSize(){if(connected)Phone.screen(pad.clientWidth,pad.clientHeight)}
@@ -32,7 +32,7 @@ window.addEventListener('resize',reportSize);
 function backToSettings(){
   if(connected&&menu){menu=false;setup.hidden=true;return}
   menu=true;
-  show('menu',connected?'PC에 연결되어 있습니다. PC에서 편집한 내용은 저장 즉시 이 화면에 반영됩니다.':intro);
+  show('menu',connected?I18n.t('phone.menuConnectedHelp'):intro);
   if(!connected)$('#pair').hidden=false;
 }
 function receive(raw){
@@ -43,14 +43,14 @@ function receive(raw){
       connected=false;menu=false;releaseMedia(pad,new Set());pad.textContent='';$('#note').hidden=true;stats={};lastApp=null;show('setup',m.info||intro);break;
     case 'connecting':
       connected=false;
-      if(!menu)show('connecting',m.info+' 연결 중…');
+      if(!menu)show('connecting',I18n.t('phone.connecting',{info:m.info}));
       break;
     case 'compare':
-      show('compare','양쪽 코드가 같을 때만 PC에서 연결을 승인하세요.');
+      show('compare',I18n.t('phone.compareHelp'));
       $('#code').textContent=m.info.slice(0,4)+' '+m.info.slice(4);break;
     case 'deck':
       connected=hasPC=true;
-      if(!menu)setup.hidden=true;else show('menu','PC에 연결되었습니다.');
+      if(!menu)setup.hidden=true;else show('menu',I18n.t('phone.connected'));
       deck=m.deck;rev=m.rev;reportSize();
       draw(deck.pages.find(p=>page&&p.id===page.id)||deck.pages[0]);break;
     case 'stats':
@@ -66,7 +66,7 @@ function receive(raw){
         n.classList.add(m.ok?'good':'bad');
         setTimeout(()=>n.classList.remove('good','bad'),320);
       }
-      if(!m.ok)notify('실행 실패 · PC의 버튼 설정을 확인하세요','error');
+      if(!m.ok)notify(I18n.t('phone.actionFailed'),'error');
     }
   }
 }
