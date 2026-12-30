@@ -284,7 +284,7 @@ class MainActivity : Activity() {
                                     message("setup",if(type=="revoked")"El PC ha cancelado la conexión." else "Pulsa «Conectar teléfono» en el PC e inténtalo de nuevo.",gen)
                                     return@Thread
                                 }
-                                "deck","stats","ack" -> {
+                                "deck","stats","ack","openapp" -> {
                                     check(!initial)
                                     if(type=="deck"){updateMedia(msg.getJSONObject("deck"));ready=true}
                                     emit(msg,gen)
