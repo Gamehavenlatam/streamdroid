@@ -65,7 +65,7 @@ class MainActivity : Activity() {
                 val file = request.url.toString().removePrefix(ORIGIN)
                 if (file.startsWith("api/media/")) return mediaResponse(file.removePrefix("api/media/"))
                 val mime = when(file) {
-                    "icons.js","deck.js","phone.js" -> "text/javascript"
+                    "icons.js","deck.js","phone.js","i18n.js" -> "text/javascript"
                     "deck.css" -> "text/css"
                     "phone.html" -> "text/html"
                     else -> return WebResourceResponse("text/plain","UTF-8",null)

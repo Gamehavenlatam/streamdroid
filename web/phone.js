@@ -1,7 +1,7 @@
 'use strict';
 const pad=$('#pad'), setup=$('#setup');
 let deck, page, rev, lastApp, stats={}, menu=false, connected=false, hasPC=false, noteTimer;
-const intro=$('#message').textContent;
+let intro=$('#message').textContent;
 function show(kind,msg){
   setup.hidden=false;
   $('#message').textContent=msg;
@@ -70,6 +70,13 @@ function receive(raw){
     }
   }
 }
+const langSelect=$('#lang');
+for(const code of I18n.supported)langSelect.add(new Option(I18n.names[code],code,false,code===I18n.getLanguage()));
+langSelect.onchange=()=>{
+  I18n.setLanguage(langSelect.value);
+  intro=I18n.t('phone.intro');
+  if(!setup.hidden)$('#message').textContent=intro;
+};
 $('#pair').onsubmit=e=>{e.preventDefault();menu=false;$('#ip').blur();Phone.pair($('#ip').value.trim())};
 $('#cancel').onclick=()=>{menu=true;Phone.cancel();show('setup',intro)};
 $('#resume').onclick=()=>{menu=false;setup.hidden=true};
