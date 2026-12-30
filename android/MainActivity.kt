@@ -2,6 +2,7 @@ package dev.streamdroid.pad
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.view.*
 import android.webkit.*
@@ -137,6 +138,13 @@ class MainActivity : Activity() {
             runOnUiThread{stopLink();prefs.edit().clear().apply();message("setup")}
         }
         @JavascriptInterface fun exit(){runOnUiThread{finish()}}
+        @JavascriptInterface fun openApp(pkg:String){
+            runOnUiThread {
+                if(!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+")))return@runOnUiThread
+                val intent=packageManager.getLaunchIntentForPackage(pkg)?:return@runOnUiThread
+                try{startActivity(intent)}catch(_:Exception){}
+            }
+        }
         @JavascriptInterface fun press(id:String,key:String,rev:Int){
             val s=socket ?: return
             if(!ready)return

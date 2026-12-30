@@ -124,6 +124,11 @@ pub enum Action {
     Sequence {
         steps: Vec<Step>,
     },
+    // Ask the connected phone to open one of its own apps (handled in link.rs,
+    // which owns the phone socket; never executed on this PC).
+    PhoneApp {
+        package: String,
+    },
 }
 fn one() -> u16 {
     1
@@ -198,6 +203,19 @@ impl Action {
                     || dy.abs_diff(0) > 10_000
                 {
                     return Err(invalid("invalid mouse action or coordinates"));
+                }
+            }
+            Self::PhoneApp { package } => {
+                let valid = !package.is_empty()
+                    && package.len() <= 255
+                    && package.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+                    && package.ends_with(|b: char| b.is_ascii_alphanumeric() || b == '_')
+                    && !package.contains("..")
+                    && package
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_');
+                if !valid {
+                    return Err(invalid("Nombre de paquete de Android no válido"));
                 }
             }
             Self::Sequence { steps } => {
@@ -285,6 +303,9 @@ pub fn execute(action: &Action, input: &mut Option<Box<dyn Input>>) -> io::Resul
             }
             c.args(args);
             detach(c)
+        }
+        Action::PhoneApp { .. } => {
+            Err(invalid("Abrir app en el teléfono solo funciona como acción principal de un botón"))
         }
         Action::Sequence { steps } => {
             for s in steps {

@@ -5,7 +5,7 @@ const kindIcons={button:'SquareMousePointer',clock:'Clock',media:'Music2',photo:
 const kinds={},actionNames={},mediaNames={};
 function localize(){
   for(const [kind,g] of Object.entries(kindIcons))kinds[kind]=[I18n.t('kind.'+kind),g];
-  for(const kind of ['hotkey','launch','open','media','text','key','mouse','sequence'])actionNames[kind]=I18n.t('action.'+kind);
+  for(const kind of ['hotkey','launch','open','media','text','key','mouse','sequence','phone_app'])actionNames[kind]=I18n.t('action.'+kind);
   for(const key of ['play_pause','previous','next','stop','volume_up','volume_down','mute'])mediaNames[key]=I18n.t('media.'+key);
 }
 localize();
@@ -343,7 +343,7 @@ function imagePicker(t){
   f.click();
 }
 function chooseAction(kind){
-  return {hotkey:{kind,keys:['ctrl','s']},key:{kind,key:'enter',repeat:1},text:{kind,text:''},open:{kind,target:'https://'},launch:{kind,path:'',args:[]},media:{kind,key:'play_pause'},mouse:{kind,action:'click',x:0,y:0,dy:1},sequence:{kind,steps:[{kind:'hotkey',keys:['ctrl','c']},{kind:'hotkey',keys:['ctrl','v'],delayMs:200}]}}[kind];
+  return {hotkey:{kind,keys:['ctrl','s']},key:{kind,key:'enter',repeat:1},text:{kind,text:''},open:{kind,target:'https://'},launch:{kind,path:'',args:[]},media:{kind,key:'play_pause'},mouse:{kind,action:'click',x:0,y:0,dy:1},sequence:{kind,steps:[{kind:'hotkey',keys:['ctrl','c']},{kind:'hotkey',keys:['ctrl','v'],delayMs:200}]},phone_app:{kind,package:''}}[kind];
 }
 
 function actionEditor(t){
@@ -364,6 +364,7 @@ function actionEditor(t){
     s.append(el('p','help',I18n.t('action.keysHelp')));
   }
   if(a.kind==='open')field(s,I18n.t('action.urlPath'),a.target,v=>a.target=v);
+  if(a.kind==='phone_app')field(s,I18n.t('action.phonePackage'),a.package||'',v=>a.package=v.trim()).placeholder='com.spotify.music';
   if(a.kind==='launch'){
     field(s,I18n.t('action.execPath'),a.path,v=>a.path=v.trim().replace(/^"|"$/g,'')).placeholder='C:\\Windows\\System32\\calc.exe';
     field(s,I18n.t('action.args'),(a.args||[]).join('\n'),v=>a.args=v?v.split('\n'):[],'textarea');

@@ -60,6 +60,9 @@ function receive(raw){
         const dest=deck.pages.find(p=>p.id===m.page);if(dest)draw(dest);
       }
       lastApp=m.page;break;
+    case 'openapp':
+      if(Phone.openApp)Phone.openApp(m.package);
+      break;
     case 'ack':{
       const n=Array.from(pad.children).find(x=>x.dataset.id===m.id);
       if(n){
