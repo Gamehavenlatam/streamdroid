@@ -141,7 +141,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun openApp(pkg:String){
             runOnUiThread {
                 if(!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+")))return@runOnUiThread
-                val intent=packageManager.getLaunchIntentForPackage(pkg)?:return@runOnUiThread
+                val intent=packageManager.getLaunchIntentForPackage(pkg)
+                    ?:Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
                 try{startActivity(intent)}catch(_:Exception){}
             }
         }
